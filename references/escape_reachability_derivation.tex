@@ -1,0 +1,302 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\newtheorem{remark}{Remark}
+
+\newcommand{\G}{\mathcal{G}}
+\newcommand{\T}{\mathcal{T}}
+\newcommand{\B}{\mathcal{B}}
+\newcommand{\A}{\mathcal{A}}
+\newcommand{\Reach}{\operatorname{Reach}}
+\newcommand{\dist}{\operatorname{dist}}
+\newcommand{\Esc}{\operatorname{Esc}}
+\newcommand{\cut}{\operatorname{cut}}
+
+\title{A Local Reachability View of the Escape Mechanism}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Purpose of this note}
+
+This note records a compact theoretical interpretation of the escape mechanism used in SLIM.
+The analysis targets a local guarantee: when an idle agent blocks another planned movement or target cell,
+escape succeeds whenever the local
+dynamic topology still contains a reachable stable buffer cell. In this view, an escape failure is a local
+cut event: the current dynamic occupancy must block every feasible route from the triggered agent to
+buffer space.
+
+The constants used by an implementation, such as the look-ahead window, the maximum search radius,
+or the short-horizon path length, are engineering parameters. The derivation below keeps them as
+variables. Let
+\[
+\begin{aligned}
+R &\quad \text{be the local search radius},\\
+H &\quad \text{be the escape planning horizon},\\
+\Delta &\quad \text{be the buffer-stability window}.
+\end{aligned}
+\]
+In the current implementation, these variables are instantiated by chosen finite values; the theoretical
+statements do not depend on any special numerical value.
+
+\section{Static map and dynamic occupancy}
+
+Let the free space of a grid map be represented as an undirected graph
+\[
+\G=(V,E),
+\]
+where each vertex is a traversable cell and each edge connects two adjacent traversable cells. Time is
+discrete. At time \(t\), consider a triggered idle agent \(a\) located at
+\[
+s=s_a(t)\in V.
+\]
+The local spatial neighborhood considered by the escape module is
+\[
+B_R(s)=\{v\in V:\dist_{\G}(s,v)\le R\}.
+\]
+
+For agent \(a\), define the dynamic vertex occupancy at future offset \(k\) as
+\[
+O_k^a(t)\subseteq V,\qquad k=0,1,\ldots,H+\Delta .
+\]
+This set contains all cells that are unavailable to \(a\) at absolute time \(t+k\). It may include cells
+occupied or reserved by other agents, cells reserved by locked paths, and cells already assigned to
+previously planned escape paths in the same escape round. The occupancy of agent \(a\) at its current
+cell is excluded at \(k=0\), since \(a\) starts from \(s\).
+
+Similarly, define the forbidden transition set
+\[
+F_k^a(t)\subseteq V\times V,\qquad k=0,1,\ldots,H-1,
+\]
+where \((v,u)\in F_k^a(t)\) means that the transition from \(v\) at time \(t+k\) to \(u\) at time
+\(t+k+1\) is unavailable. This notation covers edge-swap conflicts and any other locked transition
+constraints.
+
+\section{Local time-expanded escape graph}
+
+\begin{definition}[Local time-expanded graph]
+The local time-expanded escape graph for agent \(a\) at time \(t\) is the directed graph
+\[
+\T_{a,t}^{R,H}=(\mathcal{V}_{a,t}^{R,H},\mathcal{E}_{a,t}^{R,H}),
+\]
+where
+\[
+\mathcal{V}_{a,t}^{R,H}
+=
+\{(v,k):v\in B_R(s),\ 0\le k\le H,\ v\notin O_k^a(t)\}.
+\]
+The initial vertex \((s,0)\) is included by convention. A directed edge
+\[
+((v,k),(u,k+1))\in \mathcal{E}_{a,t}^{R,H}
+\]
+exists if
+\[
+u=v \quad \text{or} \quad \{v,u\}\in E,
+\]
+both endpoint vertices are in \(\mathcal{V}_{a,t}^{R,H}\), and
+\[
+(v,u)\notin F_k^a(t).
+\]
+\end{definition}
+
+Thus, a path in \(\T_{a,t}^{R,H}\) is exactly a local space-time trajectory consisting of wait or move
+actions that avoids the currently known dynamic constraints.
+
+\section{Stable buffer cells}
+
+The escape target should not merely be unoccupied at the arrival instant. It should remain usable for a
+short future window, otherwise the agent may immediately create another blockage.
+
+\begin{definition}[\(\Delta\)-stable buffer]
+A vertex-time pair \((q,\ell)\), with \(q\in B_R(s)\), \(1\le \ell\le H\), is a \(\Delta\)-stable buffer for
+agent \(a\) at time \(t\) if
+\[
+q\ne s
+\]
+and
+\[
+q\notin O_{\ell+r}^a(t),\qquad r=0,1,\ldots,\Delta .
+\]
+The set of all such reachable-time candidate buffers is denoted by
+\[
+\B_{a,t}^{R,H,\Delta}
+=
+\{(q,\ell): (q,\ell)\in \mathcal{V}_{a,t}^{R,H},\ q\ne s,\ q\notin O_{\ell+r}^a(t)
+\text{ for } r=0,\ldots,\Delta\}.
+\]
+\end{definition}
+
+The parameter \(\Delta\) is a tunable safety margin. A larger \(\Delta\) asks for a more durable buffer
+cell; a smaller \(\Delta\) makes the escape condition easier to satisfy but less conservative.
+
+\section{Exact local escape criterion}
+
+\begin{proposition}[Local escape reachability criterion]
+Agent \(a\) has a feasible local escape path from time \(t\), within radius \(R\), horizon \(H\), and
+buffer-stability window \(\Delta\), if and only if
+\[
+(s,0)\leadsto (q,\ell)
+\quad \text{in } \T_{a,t}^{R,H}
+\]
+for some
+\[
+(q,\ell)\in \B_{a,t}^{R,H,\Delta}.
+\]
+Equivalently, if
+\[
+\kappa(a,t)
+=
+\left|
+\Reach_{\T_{a,t}^{R,H}}(s,0)\cap \B_{a,t}^{R,H,\Delta}
+\right|,
+\]
+then
+\[
+\Esc(a,t)=1
+\quad \Longleftrightarrow \quad
+\kappa(a,t)>0 .
+\]
+\end{proposition}
+
+\begin{proof}
+First suppose that \((s,0)\) reaches some \((q,\ell)\in \B_{a,t}^{R,H,\Delta}\) in
+\(\T_{a,t}^{R,H}\). The corresponding directed path gives a sequence of wait or move actions from
+time \(t\) to time \(t+\ell\). Every visited vertex avoids the dynamic occupancy sets by construction,
+and every transition avoids the forbidden transition sets. Since \((q,\ell)\) is a \(\Delta\)-stable buffer,
+the endpoint cell \(q\) is also free for the subsequent \(\Delta\) time steps. Hence this path is a feasible
+escape trajectory.
+
+Conversely, take any feasible local escape trajectory of length at most \(H\) that starts from \(s\) and
+ends at a cell \(q\ne s\) that remains free for \(\Delta\) steps after arrival. At each time offset \(k\), the
+trajectory occupies a vertex in \(B_R(s)\) that is not in \(O_k^a(t)\), and each transition is either a
+wait action or a graph edge that avoids the forbidden transition set. Therefore the trajectory maps to a
+directed path in \(\T_{a,t}^{R,H}\) from \((s,0)\) to a vertex \((q,\ell)\in
+\B_{a,t}^{R,H,\Delta}\). This proves the equivalence.
+\end{proof}
+
+\section{Failure as a dynamic cut event}
+
+The reachability criterion gives a clean interpretation of failure. Let
+\[
+C_{a,t}^{R,H}
+=
+\Reach_{\T_{a,t}^{R,H}}(s,0)
+\]
+be the reachable component of the triggered agent in the local time-expanded graph. Escape fails exactly
+when
+\[
+C_{a,t}^{R,H}\cap \B_{a,t}^{R,H,\Delta}=\varnothing .
+\]
+In graph-theoretic terms, the removed occupied vertex-time resources and forbidden transitions form a
+separator between the initial state \((s,0)\) and all stable buffer states.
+
+\begin{corollary}[Dynamic escape cut]
+For fixed \(R,H,\Delta\), escape is infeasible if and only if the local time-expanded graph contains a
+directed cut that separates \((s,0)\) from \(\B_{a,t}^{R,H,\Delta}\). Thus, an escape failure requires the
+dynamic constraints to block every local route from the triggered agent to stable buffer space.
+\end{corollary}
+
+\begin{proof}
+This follows directly from the reachability criterion. If no stable buffer is reachable, the set of vertices
+reachable from \((s,0)\) has no outgoing feasible connection to any stable buffer; its boundary is a
+separating cut. If such a cut exists, no directed path from \((s,0)\) to a stable buffer can exist.
+\end{proof}
+
+\section{A conservative static-topology sufficient condition}
+
+The exact criterion uses the full time-expanded graph. A simpler sufficient condition can be obtained by
+looking only at cells that remain free throughout the whole local horizon.
+
+Define the persistent-free local graph
+\[
+\bar{\G}_{a,t}^{R,H,\Delta}
+=
+\G\!\left[
+B_R(s)\setminus \bigcup_{k=0}^{H+\Delta}O_k^a(t)
+\right],
+\]
+where \(\G[\cdot]\) denotes the subgraph induced by a vertex set.
+
+\begin{proposition}[Persistent-free sufficient condition]
+If the connected component of \(s\) in \(\bar{\G}_{a,t}^{R,H,\Delta}\) contains a vertex \(q\ne s\), then
+agent \(a\) has a feasible \(\Delta\)-stable escape path.
+\end{proposition}
+
+\begin{proof}
+Since \(q\) lies in the same connected component as \(s\) in the persistent-free graph, there is a static
+path from \(s\) to \(q\) whose every vertex remains unoccupied for all offsets \(0,\ldots,H+\Delta\).
+If the path length is at most \(H\), traversing this static path gives a feasible path in the time-expanded
+graph. After arrival, \(q\) remains unoccupied for \(\Delta\) additional steps by the definition of the
+persistent-free graph. Hence \(q\) is a stable buffer and the escape succeeds.
+\end{proof}
+
+\begin{remark}
+This condition is deliberately conservative. It ignores opportunities created by moving obstacles. The
+exact time-expanded criterion may still hold even when no fully persistent-free static path exists.
+\end{remark}
+
+\section{Topological redundancy and why sparse large maps help}
+
+The previous result can be linked to ordinary graph topology. Let \(Q\subseteq B_R(s)\) be a set of
+candidate buffer cells. Define
+\[
+\lambda_R(s,Q)
+\]
+as the minimum number of internal vertices whose removal separates \(s\) from all vertices in \(Q\)
+inside the local graph \(\G[B_R(s)]\). By Menger's theorem, \(\lambda_R(s,Q)\) is also the maximum
+number of internally vertex-disjoint paths from \(s\) to \(Q\).
+
+\begin{lemma}[Redundant routes resist escape cuts]
+If \(\lambda_R(s,Q)=m\), then at least \(m\) local vertex resources must be blocked, in the appropriate
+places, to separate \(s\) from the buffer set \(Q\) in the static local graph.
+\end{lemma}
+
+\begin{proof}
+By Menger's theorem, \(m\) is the size of a minimum vertex separator between \(s\) and \(Q\). Therefore
+no set of fewer than \(m\) removed internal vertices can disconnect \(s\) from all candidate buffers.
+\end{proof}
+
+In dynamic operation, the same idea applies in the time-expanded graph. Escape failure requires a
+space-time separator, not just a single occupied cell. When local occupancy is sparse and the map offers
+several independent ways from the triggered position to nearby buffer cells, forming such a separator is
+unlikely. Informally, if a relevant minimum local cut has size \(m\) and each cut resource is occupied
+with marginal probability around \(\rho\), the leading-order probability of covering the whole cut scales
+like
+\[
+O(\rho^m),
+\]
+under weak-dependence intuition. This expression is not used as a formal runtime bound; it explains the
+mechanism. Larger local cut redundancy and lower local occupancy both reduce the chance that all escape
+routes disappear at once.
+
+\section{Practical interpretation for SLIM}
+
+This derivation supports the following concise statement:
+
+\begin{quote}
+Within the searched time-expanded graph, the escape mechanism has a local completeness property.
+If a stable buffer cell is reachable within the chosen radius and horizon, the corresponding
+collision-free escape trajectory exists. Failure requires a dynamic escape cut that separates the
+triggered idle agent from all stable buffer cells. Sparse occupancy and redundant local side routes make
+this cut event rare.
+\end{quote}
+
+For the paper, the statement should remain scoped. The implementation uses a finite radius, a finite
+planning horizon, sequential handling of triggered idle agents, and a chosen stability window. Therefore,
+the appropriate claim is not global completeness. The appropriate claim is a conditional local guarantee:
+under the available local radius and horizon, escape succeeds whenever the dynamic local topology
+contains a reachable stable buffer. Empirical failure counts can then be used to show how often this
+condition holds in the tested large-scale settings.
+
+\end{document}
